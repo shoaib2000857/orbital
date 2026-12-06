@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orbital: conjunction assessment</title>
+<style>
+  :root{--bg:#05070b;--panel:#0c1118ee;--line:#1a2330;--ink:#e8eef6;--dim:#7f8da0;--faint:#4b5868;
+    --const:#5eead4;--payload:#93c5fd;--rb:#fbbf24;--deb:#f87171;--accent:#5eead4;--warn:#fbbf24;--crit:#ff4d6d;
+    --mono:ui-monospace,"JetBrains Mono","Cascadia Code",Consolas,monospace;--sans:Inter,ui-sans-serif,system-ui,"Segoe UI",sans-serif}
+  *{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px/1.5 var(--sans);overflow:hidden}
+  #globe{position:fixed;inset:0}
+  .hud{position:fixed;top:18px;left:22px;pointer-events:none}
+  .hud h1{font:700 22px var(--mono);margin:0;letter-spacing:-.02em}.hud h1 b{color:var(--accent)}
+  .hud p{margin:2px 0 0;color:var(--dim);font-size:12px}
+  .legend{position:fixed;left:22px;bottom:20px;display:flex;gap:14px;font:11px var(--mono);color:var(--dim)}
+  .legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+  .clock{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;gap:10px;align-items:center;font:12px var(--mono)}
+  .clock button{background:none;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:3px 9px;cursor:pointer;font:12px var(--mono)}
+  .clock button.on{border-color:var(--accent);color:var(--accent)}
+  .side{position:fixed;top:0;right:0;bottom:0;width:440px;background:var(--panel);border-left:1px solid var(--line);backdrop-filter:blur(10px);display:flex;flex-direction:column}
+  .side h2{font:600 11px var(--mono);text-transform:uppercase;letter-spacing:.1em;color:var(--dim);margin:0;padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between}
+  .list{overflow:auto;max-height:36vh;border-bottom:1px solid var(--line)}
+  .row{display:grid;grid-template-columns:1fr 70px 78px;gap:6px;padding:8px 16px;border-bottom:1px solid #ffffff08;cursor:pointer;font:12px var(--mono)}
+  .row:hover,.row.on{background:#ffffff0a}.row .names{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .row small{color:var(--dim);display:block}
+  .pc{text-align:right;font-weight:600}
+  .detail{overflow:auto;padding:14px 16px;flex:1}
+  .kv{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+  .kv div{background:#ffffff06;border:1px solid var(--line);border-radius:8px;padding:8px}
+  .kv span{display:block;font:10px var(--mono);color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+  .kv b{font:600 15px var(--mono)}
+  h3{font:600 11px var(--mono);color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin:14px 0 6px}
+  svg text{font:10px var(--mono);fill:var(--dim)}
+  .burn{border:1px solid #1f5a52;background:#5eead40d;border-radius:8px;padding:10px;font:12px var(--mono);margin-top:8px}
+  .empty{color:var(--dim);font:12px var(--mono)}
+</style>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.164.1/build/three.module.js","three/addons/":"https://unpkg.com/three@0.164.1/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="globe"></div>
+<div class="hud"><h1>orbital<b>.</b></h1><p>LEO conjunction screening · collision probability · avoidance planning</p><p id="meta"></p></div>
+<div class="legend"><span><i style="background:var(--const)"></i>constellation</span><span><i style="background:var(--payload)"></i>payload</span>
+  <span><i style="background:var(--rb)"></i>rocket body</span><span><i style="background:var(--deb)"></i>debris</span></div>
+<div class="clock"><button id="play">▶</button><span id="tclock">T+00:00:00</span>
+  <button data-s="60">×60</button><button data-s="300" class="on">×300</button><button data-s="1200">×1200</button></div>
+<div class="side">
+  <h2><span>Conjunctions · next 6 h · &lt; 5 km</span><span id="count"></span></h2>
+  <div class="list" id="list"></div>
+  <div class="detail" id="detail"><div class="empty">Select an event to see the encounter plane, Pc and recommended burn.</div></div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+const $ = s => document.querySelector(s);
+const RE = 6378.137, css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const COLORS = {constellation: css('--const'), payload: css('--payload'), rocket_body: css('--rb'), debris: css('--deb')};
+const toV = (p) => new THREE.Vector3(p[0]/RE, p[2]/RE, -p[1]/RE);
+
+// ---------- scene
+const renderer = new THREE.WebGLRenderer({antialias: true}); renderer.setPixelRatio(devicePixelRatio);
+const host = $('#globe'); host.appendChild(renderer.domElement);
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(45, 1, 0.01, 100); cam.position.set(2.2, 1.6, 3.4);
+const controls = new OrbitControls(cam, renderer.domElement); controls.enableDamping = true; controls.minDistance = 1.3;
+function resize(){ const w = innerWidth - 440, h = innerHeight; renderer.setSize(w, h); cam.aspect = w/h; cam.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+
+const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 96), new THREE.ShaderMaterial({
+  uniforms: {}, vertexShader: `varying vec3 vN; varying vec3 vP; void main(){ vN = normalize(normalMatrix*normal); vP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+  fragmentShader: `varying vec3 vN; varying vec3 vP;
+    void main(){ float lat = asin(vP.y), lon = atan(vP.z, vP.x);
+      float g = max(smoothstep(.985,1.,cos(lat*18.)), smoothstep(.985,1.,cos(lon*18.)));
+      float rim = pow(1. - abs(vN.z), 3.);
+      vec3 base = vec3(.03,.06,.10) + g*vec3(.05,.12,.16) + rim*vec3(.10,.35,.45);
+      gl_FragColor = vec4(base, 1.); }`}));
+scene.add(earth);
+const atm = new THREE.Mesh(new THREE.SphereGeometry(1.06, 64, 64), new THREE.MeshBasicMaterial({color: 0x5eead4, transparent: true, opacity: .035, side: THREE.BackSide}));
+scene.add(atm);
+
+let points = null, kinds = null;
+const trackGroup = new THREE.Group(); scene.add(trackGroup);
+async function loadCatalog(t){
+  const d = await (await fetch('/api/catalog?t=' + t)).json();
+  if (!points) {
+    kinds = d.kind;
+    const g = new THREE.BufferGeometry(), col = new Float32Array(d.n*3);
+    kinds.forEach((k,i) => { const c = new THREE.Color(COLORS[k]); col.set([c.r,c.g,c.b], i*3); });
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(d.n*3), 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    points = new THREE.Points(g, new THREE.PointsMaterial({size: .012, vertexColors: true, transparent: true, opacity: .9, sizeAttenuation: true}));
+    scene.add(points);
+  }
+  const arr = points.geometry.attributes.position.array;
+  for (let i = 0; i < d.n; i++) { const v = toV(d.pos.slice(i*3, i*3+3)); arr[i*3] = v.x; arr[i*3+1] = v.y; arr[i*3+2] = v.z; }
+  points.geometry.attributes.position.needsUpdate = true;
+}
+
+// ---------- time
+let T = 0, speed = 300, playing = false, last = performance.now(), fetching = false;
+$('#play').onclick = () => { playing = !playing; $('#play').textContent = playing ? '❚❚' : '▶'; };
+document.querySelectorAll('.clock [data-s]').forEach(b => b.onclick = () => { speed = +b.dataset.s; document.querySelectorAll('.clock [data-s]').forEach(x => x.classList.toggle('on', x===b)); });
+const hms = s => { s = Math.max(0, Math.floor(s)); return [s/3600|0, (s%3600)/60|0, s%60].map(x => String(x).padStart(2,'0')).join(':'); };
+function loop(now){
+  const dt = (now - last)/1000; last = now;
+  if (playing) { T += dt*speed; $('#tclock').textContent = 'T+' + hms(T); if (!fetching) { fetching = true; loadCatalog(T).finally(() => fetching = false); } }
+  controls.update(); renderer.render(scene, cam); requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// ---------- conjunctions
+const fmtPc = p => p < 1e-12 ? '<1e-12' : p.toExponential(1);
+const pcColor = p => p >= 1e-4 ? css('--crit') : p >= 1e-6 ? css('--warn') : css('--dim');
+async function loadEvents(){
+  $('#meta').textContent = 'screening catalog…';
+  const d = await (await fetch('/api/conjunctions?limit=60')).json();
+  $('#meta').textContent = `${d.objects.toLocaleString()} objects · all-vs-all screen in ${d.screen_seconds}s`;
+  $('#count').textContent = d.count + ' events';
+  $('#list').innerHTML = d.events.map(e => `<div class="row" data-id="${e.id}"><div class="names">${e.primary} × ${e.secondary}<small>TCA T+${hms(e.tca_s)} · ${e.v_rel_kms} km/s</small></div>
+    <div style="text-align:right">${e.miss_m < 1000 ? e.miss_m.toFixed(0)+' m' : (e.miss_m/1000).toFixed(2)+' km'}</div><div class="pc" style="color:${pcColor(e.pc)}">${fmtPc(e.pc)}</div></div>`).join('');
+  document.querySelectorAll('.row').forEach(r => r.onclick = () => select(+r.dataset.id, r));
+}
+
+async function select(id, el){
+  document.querySelectorAll('.row').forEach(r => r.classList.toggle('on', r===el));
+  const e = await (await fetch('/api/conjunctions/' + id)).json();
+  // tracks + TCA marker on the globe
+  trackGroup.clear();
+  e.tracks.forEach((tr, k) => {
+    const g = new THREE.BufferGeometry().setFromPoints(tr.map(toV));
+    trackGroup.add(new THREE.Line(g, new THREE.LineBasicMaterial({color: k ? css('--deb') : css('--const'), transparent: true, opacity: .9})));
+  });
+  const m = new THREE.Mesh(new THREE.SphereGeometry(.018, 16, 16), new THREE.MeshBasicMaterial({color: css('--crit')}));
+  m.position.copy(toV(e.r1)); trackGroup.add(m);
+  T = e.tca_s - 600; $('#tclock').textContent = 'T+' + hms(T); loadCatalog(T);
+  const tgt = toV(e.r1).multiplyScalar(2.4); cam.position.lerp(tgt, 1); controls.target.set(0,0,0);
+
+  const r = e.risk, mv = e.maneuver;
+  $('#detail').innerHTML = `
+    <div style="font:600 14px var(--mono)">${e.primary} <span style="color:var(--dim)">×</span> ${e.secondary}</div>
+    <div class="empty">${e.kinds.join(' × ')} · TCA T+${hms(e.tca_s)}</div><br>
+    <div class="kv"><div><span>miss</span><b>${e.miss_m.toFixed(0)} m</b></div><div><span>v_rel</span><b>${e.v_rel_kms} km/s</b></div>
+      <div><span>Pc</span><b style="color:${pcColor(r.pc)}">${fmtPc(r.pc)}</b></div></div>
+    <h3>Encounter (B-) plane · 1σ/3σ combined covariance</h3>${bplane(r)}
+    <h3>Pc vs along-track Δv (burn ${Math.round(mv.lead_s/60)} min before TCA)</h3>${curve(mv)}
+    ${mv.burn ? `<div class="burn">▸ Recommended: <b>${mv.burn.dv_ms > 0 ? '+' : ''}${(mv.burn.dv_ms*100).toFixed(1)} cm/s</b> along-track on ${e.primary}<br>
+      Pc ${fmtPc(r.pc)} → <b>${fmtPc(mv.burn.pc_after)}</b> (threshold ${mv.pc_max.toExponential(0)})</div>`
+      : `<div class="burn" style="border-color:#5a1f29">No burn within ±1 m/s meets the threshold. Escalate.</div>`}`;
+}
+
+function bplane(r){
+  const W = 400, H = 240, [sx, sy] = r.ellipse.sigma_km, ang = r.ellipse.angle_rad * 180/Math.PI;
+  const m = r.miss_bplane_km, ext = Math.max(3*Math.max(sx,sy), Math.hypot(...m)*1.4, r.hbr_km*6), k = (H/2 - 14)/ext;
+  const cx = W/2, cy = H/2, mx = cx + m[0]*k, my = cy - m[1]*k;
+  return `<svg width="${W}" height="${H}" style="background:#ffffff05;border:1px solid var(--line);border-radius:8px">
+    <line x1="0" y1="${cy}" x2="${W}" y2="${cy}" stroke="#ffffff10"/><line x1="${cx}" y1="0" x2="${cx}" y2="${H}" stroke="#ffffff10"/>
+    ${[3,1].map(n => `<ellipse cx="${mx}" cy="${my}" rx="${n*sx*k}" ry="${n*sy*k}" transform="rotate(${-ang} ${mx} ${my})" fill="${n===1?'#fbbf2422':'none'}" stroke="${css('--warn')}" stroke-opacity="${n===1?.9:.4}" stroke-dasharray="${n===3?'4 3':''}"/>`).join('')}
+    <circle cx="${cx}" cy="${cy}" r="${Math.max(2, r.hbr_km*k)}" fill="${css('--crit')}"/>
+    <line x1="${cx}" y1="${cy}" x2="${mx}" y2="${my}" stroke="${css('--accent')}" stroke-width="1.5"/><circle cx="${mx}" cy="${my}" r="3" fill="${css('--accent')}"/>
+    <text x="8" y="16">scale ±${ext.toFixed(2)} km · hard-body radius ${(r.hbr_km*1000).toFixed(1)} m</text></svg>`;
+}
+
+function curve(mv){
+  const W = 400, H = 170, P = 30, xs = mv.curve.map(c => c[0]), lp = mv.curve.map(c => Math.log10(Math.max(c[1], 1e-14)));
+  const lo = Math.min(-8, ...lp), hi = Math.max(-2, ...lp), X = x => P + (x - xs[0])/(xs.at(-1)-xs[0])*(W-2*P), Y = y => H-P - (y-lo)/(hi-lo)*(H-2*P);
+  const path = mv.curve.map((c,i) => `${i?'L':'M'}${X(c[0]).toFixed(1)},${Y(lp[i]).toFixed(1)}`).join('');
+  const th = Y(Math.log10(mv.pc_max));
+  return `<svg width="${W}" height="${H}" style="background:#ffffff05;border:1px solid var(--line);border-radius:8px">
+    <line x1="${P}" x2="${W-P}" y1="${th}" y2="${th}" stroke="${css('--crit')}" stroke-dasharray="4 3" stroke-opacity=".7"/>
+    <text x="${W-P-60}" y="${th-4}">Pc ${mv.pc_max.toExponential(0)}</text>
+    <path d="${path}" fill="none" stroke="${css('--accent')}" stroke-width="1.6"/>
+    ${mv.burn ? `<circle cx="${X(mv.burn.dv_ms)}" cy="${Y(Math.log10(Math.max(mv.burn.pc_after,1e-14)))}" r="4" fill="${css('--accent')}"/>` : ''}
+    <text x="${P}" y="${H-10}">${xs[0]} m/s</text><text x="${W/2-8}" y="${H-10}">0</text><text x="${W-P-30}" y="${H-10}">+${xs.at(-1)} m/s</text>
+    <text x="4" y="${Y(hi)+4}">1e${Math.round(hi)}</text><text x="4" y="${Y(lo)}">1e${Math.round(lo)}</text></svg>`;
+}
+
+loadCatalog(0); loadEvents();
+</script>
+</body>
+</html>
