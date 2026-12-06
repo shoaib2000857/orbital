@@ -20,14 +20,30 @@ catalog (synthetic | TLE) ─► J2 secular propagation (vectorised, N objects �
 | `catalog.py` | Walker-like 1,584-sat shell, SSO payloads, rocket bodies, and a **fragmentation debris cloud** (isotropic log-normal Δv kicks). Planted scenario encounters via TCA back-propagation. TLE ingest |
 | `screen.py` | All-vs-all screening. The KD-tree pad bound guarantees no missed encounters between samples |
 | `risk.py` | 2-D short-encounter Pc (Foster/Alfano model), covariance growth, CW manoeuvre planning |
-| `ui/` | three.js globe with time controls, conjunction table ranked by Pc, B-plane plot with 1σ/3σ ellipses, Pc-vs-Δv curve |
+| `web/` | React console: R3F globe with time controls, conjunction table ranked by Pc, B-plane plot with 1σ/3σ ellipses, Pc-vs-Δv curve, ⌘K palette (single-file fallback in `ui/`) |
 
 ## Quickstart
 ```bash
 pip install -e ".[ui,tle,dev]"
 pytest -q
+cd web && npm ci && npm run build && cd ..   # React console
 uvicorn server:app --port 8002     # http://localhost:8002
 ```
+
+## Console stack
+
+| Concern | Library |
+|---|---|
+| App | React 19, TypeScript, Vite |
+| Styling and components | Tailwind CSS v4, shadcn/ui (Base UI primitives), lucide icons |
+| 3D globe | React Three Fiber + drei (three.js) |
+| Data | TanStack Query |
+| Charts | Recharts (log-scale Pc vs Δv), visx scales (encounter plane) |
+| Tables | TanStack Table (sortable conjunction list) |
+| Layout | react-resizable-panels |
+| Command palette | cmdk (⌘K) |
+
+`server.py` serves `web/dist` with an SPA fallback and falls back to `ui/index.html` when it is missing. The API is unchanged.
 
 ## Validation built in
 - Kepler solver residual < 1e-10; COE→RV→COE round trip; vis-viva energy check

@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from orbital.astro import propagate
 from orbital.catalog import synthetic_catalog
@@ -15,7 +16,9 @@ from orbital.risk import assess, plan_maneuver
 from orbital.screen import ScreenConfig, screen
 
 app = FastAPI(title="Orbital")
-UI = Path(__file__).parent / "ui" / "index.html"
+ROOT = Path(__file__).parent
+UI = ROOT / "ui" / "index.html"          # single-file fallback UI
+DIST = ROOT / "web" / "dist"             # React console (cd web && npm ci && npm run build)
 CAT = synthetic_catalog()
 STATE: dict = {}
 
@@ -38,11 +41,6 @@ def _orient(e):
     if CAT["kind"][e["i"]] == "debris" and CAT["kind"][e["j"]] != "debris":
         return {"i": e["j"], "j": e["i"], "r1": e["r2"], "v1": e["v2"], "r2": e["r1"], "v2": e["v1"]}
     return {}
-
-
-@app.get("/")
-def index():
-    return FileResponse(UI)
 
 
 @app.get("/api/catalog")
@@ -74,3 +72,21 @@ def _brief(e):
     return {"id": e["id"], "primary": CAT["name"][e["i"]], "secondary": CAT["name"][e["j"]],
             "kinds": [CAT["kind"][e["i"]], CAT["kind"][e["j"]]], "tca_s": round(e["tca_s"], 2),
             "miss_m": round(e["miss_km"] * 1000, 1), "v_rel_kms": round(e["v_rel_kms"], 2), "pc": e["risk"]["pc"]}
+
+
+# ------------------------------------------------------------------ console
+if (DIST / "index.html").exists():
+    app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def spa(path: str):
+        if path.startswith("api/"):
+            raise HTTPException(404)
+        f = (DIST / path).resolve()
+        if path and f.is_file() and DIST.resolve() in f.parents:
+            return FileResponse(f)
+        return FileResponse(DIST / "index.html")
+else:
+    @app.get("/", include_in_schema=False)
+    def index():
+        return FileResponse(UI)
