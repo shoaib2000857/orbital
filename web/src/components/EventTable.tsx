@@ -23,7 +23,7 @@ export function EventTable({ events, selected, onSelect }: { events: EventBrief[
               <span className="text-muted-foreground">×</span>
               <i className="size-1.5 shrink-0 rounded-full" style={{ background: KIND_VAR[e.kinds[1]] }} />{e.secondary}
             </div>
-            <div className="truncate whitespace-nowrap font-mono text-[11px] text-muted-foreground">T+{hms(e.tca_s)} · {e.v_rel_kms} km/s</div>
+            <div className="truncate whitespace-nowrap font-mono text-[11px] text-muted-foreground">T+{hms(e.tca_s)}, {e.v_rel_kms} km/s</div>
           </div>
         )
       },
@@ -51,9 +51,9 @@ export function EventTable({ events, selected, onSelect }: { events: EventBrief[
         {table.getHeaderGroups().map((hg) => (
           <tr key={hg.id} className="border-b">
             {hg.headers.map((h) => (
-              <th key={h.id} className="h-8 px-3 text-left text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+              <th key={h.id} className="h-8 px-3 text-left text-[12px] font-medium text-muted-foreground">
                 {h.column.getCanSort() ? (
-                  <button className="inline-flex w-full items-center justify-end gap-1 uppercase hover:text-foreground" onClick={h.column.getToggleSortingHandler()}>
+                  <button className="inline-flex w-full items-center justify-end gap-1 hover:text-foreground" onClick={h.column.getToggleSortingHandler()}>
                     {flexRender(h.column.columnDef.header, h.getContext())}
                     {h.column.getIsSorted() === "asc" ? <ArrowUp className="size-3" /> : h.column.getIsSorted() === "desc" ? <ArrowDown className="size-3" /> : null}
                   </button>

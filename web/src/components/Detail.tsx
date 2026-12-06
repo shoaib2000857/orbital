@@ -8,7 +8,7 @@ import { useMemo } from "react"
 import { CartesianGrid, Line, LineChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 import { scaleLinear } from "@visx/scale"
 import { useParentSize } from "@visx/responsive"
-import { ArrowRight, Rocket, TriangleAlert } from "lucide-react"
+import { Orbit, TriangleAlert } from "lucide-react"
 import type { EventDetail } from "@/lib/api"
 import { fmtMiss, fmtPc, hms, KIND_LABEL, KIND_VAR, tier } from "@/lib/format"
 import { TierChip } from "./TierChip"
@@ -18,8 +18,8 @@ function Section({ title, aside, children }: { title: string; aside?: React.Reac
   return (
     <section className="grid gap-2">
       <div className="flex items-baseline justify-between gap-3">
-        <h3 className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">{title}</h3>
-        {aside && <span className="font-mono text-[10.5px] text-muted-foreground">{aside}</span>}
+        <h3 className="text-[13px] font-medium text-foreground">{title}</h3>
+        {aside && <span className="tnum text-[12px] text-muted-foreground">{aside}</span>}
       </div>
       {children}
     </section>
@@ -46,7 +46,7 @@ export function Detail({ ev }: { ev: EventDetail }) {
       </div>
 
       <div className="grid grid-cols-3 overflow-hidden rounded-md border">
-        <Stat label="Pc"><span className={cn(t === "act" && "text-act", t === "watch" && "text-watch")}>{fmtPc(r.pc)}</span><TierChip pc={r.pc} className="mt-1" /></Stat>
+        <Stat label="Pc"><span className="flex flex-wrap items-center gap-2"><span className={cn(t === "act" && "text-act", t === "watch" && "text-watch")}>{fmtPc(r.pc)}</span><TierChip pc={r.pc} /></span></Stat>
         <Stat label="Miss">{fmtMiss(ev.miss_m)}</Stat>
         <Stat label="Rel. speed">{ev.v_rel_kms}<span className="text-xs text-muted-foreground"> km/s</span></Stat>
       </div>
@@ -67,7 +67,7 @@ export function Detail({ ev }: { ev: EventDetail }) {
 function Stat({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col border-r px-3 py-2.5 last:border-r-0">
-      <span className="text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted-foreground">{label}</span>
+      <span className="text-[12px] text-muted-foreground">{label}</span>
       <span className="tnum mt-0.5 font-mono text-[17px] font-medium leading-tight">{children}</span>
     </div>
   )
@@ -91,11 +91,11 @@ function Recommendation({ ev }: { ev: EventDetail }) {
     )
   return (
     <div className="flex items-start gap-2.5 rounded-md border border-primary/35 bg-primary/10 px-3 py-2.5 text-[13px]">
-      <Rocket className="mt-0.5 size-4 shrink-0 text-primary" />
+      <Orbit className="mt-0.5 size-4 shrink-0 text-primary" />
       <div className="grid gap-0.5">
         <div>Burn <b className="font-mono">{burn.dv_ms > 0 ? "+" : ""}{(burn.dv_ms * 100).toFixed(1)} cm/s</b> along-track on <b>{ev.primary}</b></div>
         <div className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
-          Pc {fmtPc(ev.risk.pc)} <ArrowRight className="size-3" /> <span className="text-foreground">{fmtPc(burn.pc_after)}</span>
+          Pc {fmtPc(ev.risk.pc)} falls to <span className="text-foreground">{fmtPc(burn.pc_after)}</span>
         </div>
       </div>
     </div>
@@ -137,7 +137,7 @@ function BPlane({ ev }: { ev: EventDetail }) {
           <circle cx={cx} cy={cy} r={Math.max(2.5, r.hbr_km * s.k)} fill="var(--act)" />
           <circle cx={mx} cy={my} r={3} fill="var(--primary)" />
           <text x={8} y={16} className="fill-muted-foreground font-mono text-[10px]">±{ext < 1 ? `${(ext * 1000).toFixed(0)} m` : `${ext.toFixed(2)} km`}</text>
-          <text x={8} y={H - 8} className="fill-muted-foreground font-mono text-[10px]">hard body {(r.hbr_km * 1000).toFixed(1)} m · miss {fmtMiss(Math.hypot(m[0], m[1]) * 1000)}</text>
+          <text x={8} y={H - 8} className="fill-muted-foreground font-mono text-[10px]">hard body {(r.hbr_km * 1000).toFixed(1)} m, miss {fmtMiss(Math.hypot(m[0], m[1]) * 1000)}</text>
         </svg>
       )}
     </div>

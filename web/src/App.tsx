@@ -101,7 +101,7 @@ export default function App() {
           <Mark />
           <span className="text-[16px] font-semibold tracking-[-0.01em]">orbital</span>
         </div>
-        <span className="hidden text-[13px] text-muted-foreground lg:block">LEO conjunction screening · collision probability · avoidance planning</span>
+        <span className="hidden text-[13px] text-muted-foreground lg:block">Screens low-Earth-orbit conjunctions, estimates collision probability and plans avoidance burns</span>
         <div className="ml-auto flex items-center gap-4 text-xs text-muted-foreground">
           {d ? (
             <span className="hidden items-center gap-3 font-mono md:flex" data-testid="meta">
@@ -109,7 +109,7 @@ export default function App() {
               <span>screen <b className="font-medium text-foreground">{d.screen_seconds}s</b></span>
               <span><b className="font-medium text-foreground">{d.count}</b> events &lt; 5 km</span>
             </span>
-          ) : <span className="font-mono">screening catalog…</span>}
+          ) : <span>screening catalog…</span>}
           <Button variant="outline" size="sm" className="gap-2 text-muted-foreground" onClick={() => setPalette(true)}>
             <Search className="size-3.5" />Commands<Kbd><CommandIcon className="size-3" />K</Kbd>
           </Button>
@@ -132,7 +132,7 @@ export default function App() {
         <ResizablePanel defaultSize="36" minSize="24" maxSize="55">
           <aside className="flex h-full flex-col bg-card">
             <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b px-3">
-              <h2 className="text-[13px] font-medium">Conjunctions <span className="font-normal text-muted-foreground">· next 6 h · &lt; 5 km</span></h2>
+              <h2 className="text-[13px] font-medium">Conjunctions <span className="font-normal text-muted-foreground">within 6 h, closer than 5 km</span></h2>
               <span className="flex items-center gap-2 font-mono text-[11px] text-muted-foreground">
                 <span className="text-act">{act} act</span><span className="text-watch">{watch} watch</span>
               </span>
@@ -154,7 +154,7 @@ export default function App() {
                         <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
                           <Crosshair className="size-5 text-muted-foreground" />
                           <p className="max-w-64 text-[13px] text-muted-foreground">Pick a conjunction to see its encounter plane, Pc and the recommended burn.</p>
-                          {top && <Button size="sm" variant="outline" onClick={() => select(top.id)}>Open highest risk · {fmtPc(top.pc)}</Button>}
+                          {top && <Button size="sm" variant="outline" onClick={() => select(top.id)}>Open highest risk ({fmtPc(top.pc)})</Button>}
                         </div>
                       )}
                 </div>
