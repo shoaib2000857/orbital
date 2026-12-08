@@ -69,3 +69,5 @@ uvicorn server:app --port 8002     # http://localhost:8002
 ## Resume bullets (draft; fill in the X's after benchmarking)
 - Built **Orbital**, a LEO conjunction-assessment system: vectorised J2 propagation of X objects, a **provably complete KD-tree screening sieve**, Brent TCA refinement, and **encounter-plane collision probability** (Gauss–Legendre quadrature, validated against Monte Carlo to <X).
 - Implemented Clohessy–Wiltshire **avoidance-manoeuvre planning** that finds the minimum along-track Δv bringing Pc under 1e-4, and a three.js mission-control UI with B-plane covariance visualisation. Screened X pairs over a 6 h horizon in X s.
+
+_Last reviewed: 2026-12-08_
