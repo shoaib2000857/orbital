@@ -78,8 +78,53 @@ def rv2coe(r: np.ndarray, v: np.ndarray) -> dict:
 
 def propagate(cat: dict, t: float, idx=None):
     """Positions/velocities of catalog objects (all, or `idx`) at time t seconds after epoch."""
-    el = cat if idx is None else {k: cat[k][idx] for k in ("a", "e", "i", "raan", "argp", "M0")}
-    return coe2rv(*elements_at(el, t))
+    idx = np.arange(len(cat["a"])) if idx is None else np.asarray(idx)
+    return rv_pairs(cat, idx, np.full(idx.shape, float(t)))
+
+
+def rv_grid(cat: dict, times: np.ndarray):
+    """States of every object at every time: arrays of shape (T, N, 3). One vectorised call."""
+    times = np.asarray(times, float)
+    if "satrec" in cat:
+        jd, fr = cat["epoch_jd"]
+        sa = cat.get("_satrec_array")
+        if sa is None:
+            from sgp4.api import SatrecArray
+            sa = cat["_satrec_array"] = SatrecArray(list(cat["satrec"]))
+        err, r, v = sa.sgp4(np.full(len(times), jd), fr + times / 86400.0)
+        return _park(np.swapaxes(r, 0, 1), np.swapaxes(v, 0, 1), np.swapaxes(err, 0, 1) != 0)
+    t = times[:, None]
+    rd, wd, md = j2_rates(cat["a"], cat["e"], cat["i"])
+    shape = (len(times), len(cat["a"]))
+    b = lambda x: np.broadcast_to(x, shape)
+    return coe2rv(b(cat["a"]), b(cat["e"]), b(cat["i"]), cat["raan"] + rd * t, cat["argp"] + wd * t, cat["M0"] + md * t)
+
+
+def rv_pairs(cat: dict, idx: np.ndarray, t: np.ndarray):
+    """State of object idx[k] at time t[k], for every k. Shapes (K, 3)."""
+    idx, t = np.asarray(idx, int), np.asarray(t, float)
+    if "satrec" in cat:
+        jd, fr = cat["epoch_jd"]
+        r, v = np.empty((len(idx), 3)), np.empty((len(idx), 3))
+        bad = np.zeros(len(idx), bool)
+        for o in np.unique(idx):
+            m = idx == o
+            e, rr, vv = cat["satrec"][o].sgp4_array(np.full(m.sum(), jd), fr + t[m] / 86400.0)
+            r[m], v[m], bad[m] = rr, vv, e != 0
+        return _park(r, v, bad)
+    a, e, i = cat["a"][idx], cat["e"][idx], cat["i"][idx]
+    rd, wd, md = j2_rates(a, e, i)
+    return coe2rv(a, e, i, cat["raan"][idx] + rd * t, cat["argp"][idx] + wd * t, cat["M0"][idx] + md * t)
+
+
+def _park(r, v, bad):
+    """Objects SGP4 cannot propagate (decayed, diverged) are moved far apart so no screen sees them."""
+    if bad.any():
+        r, v = r.copy(), v.copy()
+        k = np.nonzero(bad)
+        r[k] = np.stack([1e7 * (1 + k[-1]), np.zeros(len(k[-1])), np.zeros(len(k[-1]))], -1)
+        v[k] = 0.0
+    return r, v
 
 
 def rtn_basis(r: np.ndarray, v: np.ndarray) -> np.ndarray:

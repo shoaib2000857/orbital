@@ -1,16 +1,20 @@
 /*
  * Conjunction detail. Content rank:
- *   primary   — Pc and its tier, and the recommendation (burn or escalate)
- *   secondary — miss distance, relative speed, the B-plane geometry
- *   tertiary  — the Pc-vs-Δv curve that justifies the burn
+ *   primary   — Pc and its tier, and the recommendation (verified burn, escalate, or none needed)
+ *   secondary — miss distance, relative speed, the B-plane geometry, the cautions on the Pc
+ *               (dilution, long encounter)
+ *   tertiary  — the Pc-vs-Δv curve that justifies the burn, the burns that were checked, the CDM
  */
 import { useMemo } from "react"
 import { CartesianGrid, Line, LineChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 import { scaleLinear } from "@visx/scale"
 import { useParentSize } from "@visx/responsive"
-import { Orbit, TriangleAlert } from "lucide-react"
+import { BadgeCheck, CloudFog, Download, Hourglass, Orbit, ShieldOff, TriangleAlert } from "lucide-react"
 import type { EventDetail } from "@/lib/api"
+import { api } from "@/lib/api"
 import { fmtMiss, fmtPc, hms, KIND_LABEL, KIND_VAR, tier } from "@/lib/format"
+import { buttonVariants } from "@/components/ui/button"
+import { Tooltip as Tip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { TierChip } from "./TierChip"
 import { cn } from "@/lib/utils"
 
@@ -31,35 +35,53 @@ export function Detail({ ev }: { ev: EventDetail }) {
   const t = tier(r.pc)
   return (
     <div className="grid gap-5 p-4" data-testid="detail">
-      <div>
-        <div className="flex items-center gap-2 text-[15px] font-semibold">
-          <span className="truncate">{ev.primary}</span>
-          <span className="text-muted-foreground">×</span>
-          <span className="truncate">{ev.secondary}</span>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-[15px] font-semibold">
+            <span className="truncate">{ev.primary}</span>
+            <span className="text-muted-foreground">×</span>
+            <span className="truncate">{ev.secondary}</span>
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            {ev.kinds.map((k, i) => (
+              <span key={i} className="flex items-center gap-1.5"><i className="size-2 rounded-full" style={{ background: KIND_VAR[k] }} />{KIND_LABEL[k]}</span>
+            ))}
+            <span className="font-mono">TCA T+{hms(ev.tca_s)}</span>
+          </div>
         </div>
-        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          {ev.kinds.map((k, i) => (
-            <span key={i} className="flex items-center gap-1.5"><i className="size-2 rounded-full" style={{ background: KIND_VAR[k] }} />{KIND_LABEL[k]}</span>
-          ))}
-          <span className="font-mono">TCA T+{hms(ev.tca_s)}</span>
-        </div>
+        <Tip>
+          <TooltipTrigger render={<a href={api.cdmUrl(ev.id)} download={`cdm-${ev.id}.txt`}
+            className={cn(buttonVariants({ variant: "outline", size: "sm" }), "shrink-0 gap-1.5")} />}>
+            <Download className="size-3.5" />CDM
+          </TooltipTrigger>
+          <TooltipContent>Conjunction Data Message (CCSDS 508.0-B-1 KVN)</TooltipContent>
+        </Tip>
       </div>
 
       <div className="grid grid-cols-3 overflow-hidden rounded-md border">
         <Stat label="Pc"><span className="flex flex-wrap items-center gap-2"><span className={cn(t === "act" && "text-act", t === "watch" && "text-watch")}>{fmtPc(r.pc)}</span><TierChip pc={r.pc} /></span></Stat>
-        <Stat label="Miss">{fmtMiss(ev.miss_m)}</Stat>
+        <Stat label="Miss">{fmtMiss(ev.miss_m)}<span className="text-xs text-muted-foreground"> {r.sigma_miss.toFixed(1)}σ</span></Stat>
         <Stat label="Rel. speed">{ev.v_rel_kms}<span className="text-xs text-muted-foreground"> km/s</span></Stat>
       </div>
 
       <Recommendation ev={ev} />
+      <Cautions ev={ev} />
 
       <Section title="Encounter plane" aside="1σ / 3σ combined covariance">
         <BPlane ev={ev} />
       </Section>
 
-      <Section title="Pc vs along-track Δv" aside={`burn ${Math.round(mv.lead_s / 60)} min before TCA`}>
-        <PcCurve ev={ev} />
-      </Section>
+      {mv && (
+        <Section title="Pc vs along-track Δv" aside={`burn ${Math.round(mv.lead_s / 60)} min before TCA`}>
+          <PcCurve ev={ev} />
+        </Section>
+      )}
+
+      {mv && mv.checked.length > 0 && (
+        <Section title="Burns checked" aside="propagated, then re-screened">
+          <Checked ev={ev} />
+        </Section>
+      )}
     </div>
   )
 }
@@ -74,30 +96,102 @@ function Stat({ label, children }: { label: string; children: React.ReactNode })
 }
 
 function Recommendation({ ev }: { ev: EventDetail }) {
-  const { burn, pc_max } = ev.maneuver
-  const needs = ev.risk.pc >= pc_max
-  if (!needs)
+  const mv = ev.maneuver
+  if (!mv)
     return (
-      <div className="rounded-md border border-dashed px-3 py-2.5 text-[13px] text-muted-foreground">
-        Below the {pc_max.toExponential(0)} threshold. No manoeuvre needed; keep tracking.
+      <div className="flex items-start gap-2.5 rounded-md border border-dashed px-3 py-2.5 text-[13px] text-muted-foreground">
+        <ShieldOff className="mt-0.5 size-4 shrink-0" />
+        Neither object can manoeuvre. Track it and recompute when new observations arrive.
       </div>
     )
-  if (!burn)
+  if (!mv.needed)
+    return (
+      <div className="rounded-md border border-dashed px-3 py-2.5 text-[13px] text-muted-foreground">
+        Below the {mv.pc_max.toExponential(0)} threshold. No manoeuvre needed; keep tracking.
+      </div>
+    )
+  if (!mv.burn)
     return (
       <div className="flex items-start gap-2.5 rounded-md border border-act/40 bg-act/10 px-3 py-2.5 text-[13px]">
         <TriangleAlert className="mt-0.5 size-4 shrink-0 text-act" />
-        <div><div className="font-medium">No burn within ±1 m/s meets the threshold</div><div className="text-muted-foreground">Escalate to the operator.</div></div>
+        <div><div className="font-medium">No verified burn within ±1 m/s clears the threshold</div><div className="text-muted-foreground">Escalate to the operator.</div></div>
       </div>
     )
+  const b = mv.burn
   return (
-    <div className="flex items-start gap-2.5 rounded-md border border-primary/35 bg-primary/10 px-3 py-2.5 text-[13px]">
+    <div className="flex items-start gap-2.5 rounded-md border border-primary/35 bg-primary/10 px-3 py-2.5 text-[13px]" data-testid="burn">
       <Orbit className="mt-0.5 size-4 shrink-0 text-primary" />
-      <div className="grid gap-0.5">
-        <div>Burn <b className="font-mono">{burn.dv_ms > 0 ? "+" : ""}{(burn.dv_ms * 100).toFixed(1)} cm/s</b> along-track on <b>{ev.primary}</b></div>
-        <div className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
-          Pc {fmtPc(ev.risk.pc)} falls to <span className="text-foreground">{fmtPc(burn.pc_after)}</span>
+      <div className="grid gap-1">
+        <div>Burn <b className="font-mono">{b.dv_ms > 0 ? "+" : ""}{(b.dv_ms * 100).toFixed(1)} cm/s</b> along-track on <b>{ev.primary}</b>, {Math.round(mv.lead_s / 60)} min before TCA</div>
+        <div className="flex flex-wrap items-center gap-x-1.5 font-mono text-xs text-muted-foreground">
+          Pc {fmtPc(ev.risk.pc)} → <span className="text-foreground">{fmtPc(b.pc_after)}</span>
+          {b.miss_after_km != null && <>, miss {fmtMiss(ev.miss_m)} → <span className="text-foreground">{fmtMiss(b.miss_after_km * 1000)}</span></>}
         </div>
+        {b.verified && (
+          <div className="flex items-start gap-1.5 text-xs text-muted-foreground">
+            <BadgeCheck className="mt-px size-3.5 shrink-0 text-primary" />
+            <span>Propagated and re-screened: no new conjunction above {mv.pc_max.toExponential(0)}.
+              {b.cw_error_m != null && <> Linear prediction off by <span className="tnum font-mono text-foreground">{b.cw_error_m.toFixed(2)} m</span>.</>}</span>
+          </div>
+        )}
       </div>
+    </div>
+  )
+}
+
+function Cautions({ ev }: { ev: EventDetail }) {
+  const r = ev.risk
+  if (!r.dilution && !r.long_encounter) return null
+  return (
+    <div className="flex flex-wrap gap-2">
+      {r.dilution && (
+        <Tip>
+          <TooltipTrigger render={<span className="inline-flex cursor-help items-center gap-1.5 rounded border border-watch/35 bg-watch/10 px-2 py-1 text-[12px] text-watch" />}>
+            <CloudFog className="size-3.5" />Dilution region: Pc could reach {fmtPc(r.pc_max)}
+          </TooltipTrigger>
+          <TooltipContent className="max-w-72">
+            The covariance is wider than the one that maximises Pc (peak at {r.k_at_max.toFixed(2)}× its size). A low Pc here
+            reflects uncertainty, not separation: better tracking could raise it.
+          </TooltipContent>
+        </Tip>
+      )}
+      {r.long_encounter && (
+        <Tip>
+          <TooltipTrigger render={<span className="inline-flex cursor-help items-center gap-1.5 rounded border border-border px-2 py-1 text-[12px] text-muted-foreground" />}>
+            <Hourglass className="size-3.5" />Slow encounter ({r.encounter_s.toFixed(0)} s)
+          </TooltipTrigger>
+          <TooltipContent className="max-w-72">
+            The pair takes long enough to cross the uncertainty region that the straight-line encounter model behind this Pc is
+            not reliable.
+          </TooltipContent>
+        </Tip>
+      )}
+    </div>
+  )
+}
+
+function Checked({ ev }: { ev: EventDetail }) {
+  const mv = ev.maneuver!
+  return (
+    <div className="overflow-hidden rounded-md border text-[12px]">
+      <table className="w-full">
+        <thead className="bg-muted/40 text-muted-foreground">
+          <tr><th className="px-2.5 py-1.5 text-left font-medium">Δv</th><th className="px-2.5 py-1.5 text-right font-medium">Pc after</th>
+            <th className="px-2.5 py-1.5 text-right font-medium">Miss after</th><th className="px-2.5 py-1.5 text-right font-medium">Worst new</th>
+            <th className="px-2.5 py-1.5 text-right font-medium">Verdict</th></tr>
+        </thead>
+        <tbody className="tnum font-mono">
+          {mv.checked.map((c) => (
+            <tr key={c.dv_ms} className="border-t">
+              <td className="px-2.5 py-1.5">{c.dv_ms > 0 ? "+" : ""}{(c.dv_ms * 100).toFixed(1)} cm/s</td>
+              <td className="px-2.5 py-1.5 text-right">{fmtPc(c.pc_after)}</td>
+              <td className="px-2.5 py-1.5 text-right">{fmtMiss(c.miss_after_km * 1000)}</td>
+              <td className="px-2.5 py-1.5 text-right">{c.new_conjunctions.length ? fmtPc(c.worst_new_pc) : "—"}</td>
+              <td className={cn("px-2.5 py-1.5 text-right font-sans", c.clean ? "text-primary" : "text-act")}>{c.clean ? "chosen" : c.pc_after > mv.pc_max ? "Pc too high" : "new conjunction"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }
@@ -145,8 +239,11 @@ function BPlane({ ev }: { ev: EventDetail }) {
 }
 
 function PcCurve({ ev }: { ev: EventDetail }) {
-  const mv = ev.maneuver
-  const data = useMemo(() => mv.curve.map(([dv, pc]) => ({ dv, pc: Math.max(pc, 1e-14) })), [mv])
+  const mv = ev.maneuver!
+  // zoom to the burn: the Pc dip is narrow, so ±1 m/s would hide it
+  const L = mv.burn ? Math.min(1, Math.max(0.1, 5 * Math.abs(mv.burn.dv_ms))) : 1
+  const data = useMemo(() => mv.curve.filter(([dv]) => Math.abs(dv) <= L + 1e-9).map(([dv, pc]) => ({ dv, pc: Math.max(pc, 1e-14) })), [mv, L])
+  const ticks = [-L, -L / 2, 0, L / 2, L].map((v) => +v.toPrecision(2))
   const flat = data.every((d) => d.pc <= 1e-14)
   if (flat) return <div className="grid h-[180px] place-items-center rounded-md border border-dashed text-[13px] text-muted-foreground">Pc is below 1e−14 across the whole Δv range</div>
   return (
@@ -154,7 +251,7 @@ function PcCurve({ ev }: { ev: EventDetail }) {
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={data} margin={{ left: 0, right: 0, top: 6, bottom: 0 }}>
           <CartesianGrid stroke="var(--border)" vertical={false} />
-          <XAxis dataKey="dv" type="number" domain={["dataMin", "dataMax"]} ticks={[-1, -0.5, 0, 0.5, 1]} tickFormatter={(v) => `${v > 0 ? "+" : ""}${v} m/s`}
+          <XAxis dataKey="dv" type="number" domain={["dataMin", "dataMax"]} ticks={ticks} tickFormatter={(v) => { const cm = v * 100; return `${v > 0 ? "+" : ""}${L < 1 ? `${Number.isInteger(+cm.toFixed(3)) ? cm.toFixed(0) : cm.toFixed(1)} cm/s` : `${v} m/s`}` }}
             tick={{ fontSize: 10, fontFamily: "var(--font-mono)", fill: "var(--muted-foreground)" }} stroke="var(--border)" tickLine={false} />
           <YAxis dataKey="pc" scale="log" domain={["auto", "auto"]} allowDataOverflow width={52} tickFormatter={(v) => `1e${Math.round(Math.log10(v))}`}
             tick={{ fontSize: 10, fontFamily: "var(--font-mono)", fill: "var(--muted-foreground)" }} stroke="var(--border)" tickLine={false} />

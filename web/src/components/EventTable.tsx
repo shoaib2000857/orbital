@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react"
 import { createColumnHelper, flexRender, getCoreRowModel, getSortedRowModel, useReactTable, type SortingState } from "@tanstack/react-table"
-import { ArrowDown, ArrowUp } from "lucide-react"
+import { ArrowDown, ArrowUp, CloudFog, Hourglass } from "lucide-react"
 import type { EventBrief } from "@/lib/api"
 import { fmtMiss, fmtPc, hms, KIND_VAR, tier } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -23,7 +23,11 @@ export function EventTable({ events, selected, onSelect }: { events: EventBrief[
               <span className="text-muted-foreground">×</span>
               <i className="size-1.5 shrink-0 rounded-full" style={{ background: KIND_VAR[e.kinds[1]] }} />{e.secondary}
             </div>
-            <div className="truncate whitespace-nowrap font-mono text-[11px] text-muted-foreground">T+{hms(e.tca_s)}, {e.v_rel_kms} km/s</div>
+            <div className="flex items-center gap-1.5 truncate whitespace-nowrap font-mono text-[11px] text-muted-foreground">
+              T+{hms(e.tca_s)}, {e.v_rel_kms} km/s
+              {e.dilution && tier(e.pc) !== "clear" && <CloudFog className="size-3 text-watch" aria-label="dilution region" />}
+              {e.long_encounter && <Hourglass className="size-3" aria-label="slow encounter" />}
+            </div>
           </div>
         )
       },

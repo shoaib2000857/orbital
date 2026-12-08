@@ -3,12 +3,13 @@
  *   primary   — the conjunction list ranked by Pc, and the selected event's recommendation
  *   secondary — the globe (where and when), encounter-plane geometry
  *   tertiary  — the time controls, legend, ⌘K
- * Layout: globe | resizable side panel (list over detail). Dark "flight dynamics" palette in
- * index.css; object kinds use the same four hexes on the globe and in the UI.
+ * Layout: globe | resizable side panel (events or assets over detail), and a Validation view with
+ * the benchmark evidence. Dark "flight dynamics" palette in index.css; object kinds use the same
+ * four hexes on the globe and in the UI.
  */
 import { useEffect, useRef, useState } from "react"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
-import { Command as CommandIcon, Crosshair, Pause, Play, Search, SkipBack } from "lucide-react"
+import { BadgeCheck, Command as CommandIcon, Crosshair, Pause, Play, Search, SkipBack } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { Slider } from "@/components/ui/slider"
@@ -17,13 +18,14 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
 import { CommandDialog, Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@/components/ui/command"
 import { api, type Catalog, type Kind } from "@/lib/api"
+import { Assets } from "@/components/Assets"
+import { Validation } from "@/components/Validation"
 import { fmtPc, hms, KIND_LABEL, KIND_VAR } from "@/lib/format"
 import { Globe } from "@/components/Globe"
 import { EventTable } from "@/components/EventTable"
 import { Detail } from "@/components/Detail"
 import { TierChip } from "@/components/TierChip"
 
-const HORIZON = 6 * 3600
 const SPEEDS = [60, 300, 1200]
 
 /** Keep the catalog in step with the clock: one request in flight, always for the latest time. */
@@ -49,9 +51,14 @@ export default function App() {
   const [speed, setSpeed] = useState(300)
   const [sel, setSel] = useState<number>()
   const [palette, setPalette] = useState(false)
+  const [view, setView] = useState<"ops" | "validation">(() => (new URLSearchParams(location.search).get("view") === "validation" ? "validation" : "ops"))
+  const [side, setSide] = useState<"events" | "assets">("events")
   const cat = useCatalog(t)
 
-  const list = useQuery({ queryKey: ["conjunctions"], queryFn: () => api.conjunctions(200), staleTime: Infinity })
+  const status = useQuery({ queryKey: ["status"], queryFn: api.status, refetchInterval: (q) => (q.state.data?.state === "ready" ? false : 800) })
+  const ready = status.data?.state === "ready"
+  const HORIZON = status.data?.horizon_s ?? 6 * 3600
+  const list = useQuery({ queryKey: ["conjunctions"], queryFn: () => api.conjunctions(300), staleTime: Infinity, enabled: ready })
   const ev = useQuery({ queryKey: ["conjunction", sel], queryFn: () => api.conjunction(sel!), enabled: sel != null, staleTime: Infinity, placeholderData: keepPreviousData })
 
   // the clock
@@ -73,6 +80,13 @@ export default function App() {
     if (e) { setPlaying(false); setT(Math.max(0, e.tca_s - 600)) }
   }
 
+  // deep link: ?event=<id> opens that conjunction once the list is in
+  useEffect(() => {
+    const id = new URLSearchParams(location.search).get("event")
+    if (id != null && list.data && sel == null) select(+id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [list.data])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((o) => !o); return }
@@ -91,8 +105,9 @@ export default function App() {
 
   const d = list.data
   const top = d?.events[0]
-  const act = d?.events.filter((e) => e.pc >= 1e-4).length ?? 0
-  const watch = d?.events.filter((e) => e.pc >= 1e-6 && e.pc < 1e-4).length ?? 0
+  const act = d?.tiers.red ?? 0
+  const watch = d?.tiers.yellow ?? 0
+  const st = status.data
 
   return (
     <div className="flex h-svh flex-col">
@@ -101,21 +116,27 @@ export default function App() {
           <Mark />
           <span className="text-[16px] font-semibold tracking-[-0.01em]">orbital</span>
         </div>
-        <span className="hidden text-[13px] text-muted-foreground lg:block">Screens low-Earth-orbit conjunctions, estimates collision probability and plans avoidance burns</span>
+        <ToggleGroup value={[view]} onValueChange={(v) => v[0] && setView(v[0] as "ops" | "validation")} size="sm" variant="outline" aria-label="View">
+          <ToggleGroupItem value="ops" className="px-2.5 text-[12px]">Operations</ToggleGroupItem>
+          <ToggleGroupItem value="validation" className="px-2.5 text-[12px]">Validation</ToggleGroupItem>
+        </ToggleGroup>
         <div className="ml-auto flex items-center gap-4 text-xs text-muted-foreground">
-          {d ? (
+          {st && (
             <span className="hidden items-center gap-3 font-mono md:flex" data-testid="meta">
-              <span><b className="font-medium text-foreground">{d.objects.toLocaleString()}</b> objects</span>
-              <span>screen <b className="font-medium text-foreground">{d.screen_seconds}s</b></span>
-              <span><b className="font-medium text-foreground">{d.count}</b> events &lt; 5 km</span>
+              <span>{st.source === "tle" ? "TLE catalog, SGP4" : "synthetic catalog, J2"}</span>
+              <span><b className="font-medium text-foreground">{st.objects.toLocaleString()}</b> objects</span>
+              {ready && st.stats ? <span>screened in <b className="font-medium text-foreground">{st.stats.wall_s}s</b></span>
+                : <span>screening <b className="font-medium text-foreground">{Math.round(st.progress * 100)}%</b></span>}
+              {d && <span><b className="font-medium text-foreground">{d.count}</b> events &lt; {st.threshold_km} km</span>}
             </span>
-          ) : <span>screening catalog…</span>}
+          )}
           <Button variant="outline" size="sm" className="gap-2 text-muted-foreground" onClick={() => setPalette(true)}>
             <Search className="size-3.5" />Commands<Kbd><CommandIcon className="size-3" />K</Kbd>
           </Button>
         </div>
       </header>
 
+      {view === "validation" ? <div className="min-h-0 flex-1 overflow-auto"><Validation /></div> : (
       <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
         <ResizablePanel defaultSize="64" minSize="35">
           <div className="relative h-full bg-[radial-gradient(ellipse_at_40%_45%,oklch(0.2_0.03_240)_0%,var(--background)_65%)]">
@@ -125,14 +146,17 @@ export default function App() {
                 <span key={k} className="flex items-center gap-2 text-[11px] text-muted-foreground"><i className="size-2 rounded-full" style={{ background: KIND_VAR[k] }} />{KIND_LABEL[k]}</span>
               ))}
             </div>
-            <Clock t={t} playing={playing} speed={speed} onT={(v) => { setPlaying(false); setT(v) }} onPlay={() => setPlaying((p) => !p)} onSpeed={setSpeed} />
+            <Clock horizon={HORIZON} t={t} playing={playing} speed={speed} onT={(v) => { setPlaying(false); setT(v) }} onPlay={() => setPlaying((p) => !p)} onSpeed={setSpeed} />
           </div>
         </ResizablePanel>
         <ResizableHandle />
         <ResizablePanel defaultSize="36" minSize="24" maxSize="55">
           <aside className="flex h-full flex-col bg-card">
             <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b px-3">
-              <h2 className="text-[13px] font-medium">Conjunctions <span className="font-normal text-muted-foreground">within 6 h, closer than 5 km</span></h2>
+              <ToggleGroup value={[side]} onValueChange={(v) => v[0] && setSide(v[0] as "events" | "assets")} size="sm" variant="outline" aria-label="List">
+                <ToggleGroupItem value="events" className="px-2.5 text-[12px]">Conjunctions</ToggleGroupItem>
+                <ToggleGroupItem value="assets" className="px-2.5 text-[12px]">Satellites at risk</ToggleGroupItem>
+              </ToggleGroup>
               <span className="flex items-center gap-2 font-mono text-[11px] text-muted-foreground">
                 <span className="text-act">{act} act</span><span className="text-watch">{watch} watch</span>
               </span>
@@ -141,8 +165,9 @@ export default function App() {
               <ResizablePanel defaultSize="42" minSize="20">
                 <div className="h-full overflow-auto">
                   {list.isError ? <p className="p-4 text-sm text-act">Could not load conjunctions: {String(list.error)}</p>
-                    : d ? <EventTable events={d.events} selected={sel} onSelect={select} />
-                      : <div className="grid gap-2 p-3">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-10" />)}<p className="pt-2 text-xs text-muted-foreground">Screening every pair in the catalog. The first load can take a while.</p></div>}
+                    : !d ? <Screening progress={st?.progress ?? 0} objects={st?.objects} />
+                      : side === "assets" ? <Assets horizon={HORIZON} onOpen={select} />
+                        : <EventTable events={d.events} selected={sel} onSelect={select} />}
                 </div>
               </ResizablePanel>
               <ResizableHandle />
@@ -163,12 +188,17 @@ export default function App() {
           </aside>
         </ResizablePanel>
       </ResizablePanelGroup>
+      )}
 
       <CommandDialog open={palette} onOpenChange={setPalette} title="Commands" description="Jump to a conjunction">
         <Command>
           <CommandInput placeholder="Search objects or actions…" />
           <CommandList>
             <CommandEmpty>Nothing found.</CommandEmpty>
+            <CommandGroup heading="View">
+              <CommandItem onSelect={() => { setView("ops"); setPalette(false) }}><Crosshair />Operations</CommandItem>
+              <CommandItem onSelect={() => { setView("validation"); setPalette(false) }}><BadgeCheck />Validation</CommandItem>
+            </CommandGroup>
             <CommandGroup heading="Clock">
               <CommandItem onSelect={() => { setPlaying((p) => !p); setPalette(false) }}>{playing ? <Pause /> : <Play />}{playing ? "Pause" : "Play"}<CommandShortcut>Space</CommandShortcut></CommandItem>
               <CommandItem onSelect={() => { setT(0); setPalette(false) }}><SkipBack />Back to T+0</CommandItem>
@@ -188,7 +218,20 @@ export default function App() {
   )
 }
 
-function Clock({ t, playing, speed, onT, onPlay, onSpeed }: { t: number; playing: boolean; speed: number; onT: (t: number) => void; onPlay: () => void; onSpeed: (s: number) => void }) {
+function Screening({ progress, objects }: { progress: number; objects?: number }) {
+  return (
+    <div className="grid gap-3 p-4" data-testid="screening">
+      <div className="flex items-baseline justify-between text-[13px]">
+        <span>Screening every pair{objects ? ` of ${objects.toLocaleString()} objects` : ""}</span>
+        <span className="tnum font-mono text-muted-foreground">{Math.round(progress * 100)}%</span>
+      </div>
+      <div className="h-1 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${Math.max(2, progress * 100)}%` }} /></div>
+      {Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-10" />)}
+    </div>
+  )
+}
+
+function Clock({ horizon: HORIZON, t, playing, speed, onT, onPlay, onSpeed }: { horizon: number; t: number; playing: boolean; speed: number; onT: (t: number) => void; onPlay: () => void; onSpeed: (s: number) => void }) {
   return (
     <div className="absolute inset-x-0 bottom-4 mx-auto flex w-[min(560px,calc(100%-2rem))] items-center gap-3 rounded-lg border bg-card/85 px-2.5 py-2 shadow-lg backdrop-blur" data-testid="clock">
       <Button size="icon-sm" variant="secondary" onClick={onPlay} aria-label={playing ? "Pause" : "Play"}>{playing ? <Pause /> : <Play />}</Button>
